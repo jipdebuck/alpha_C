@@ -38,7 +38,7 @@ system.move_to_center()
 
 # First, explore orbital stability of candidate gas giant 
 
-M_embryo = 0.1 | units.Mearth # increased from moon mass 
+M_embryo = 0.1 | units.MEarth # increased from moon mass 
 a_embryo = 2 | units.au
 e_embryo = 0
 
@@ -75,8 +75,8 @@ star_A = system[system.name == "Alpha_Centauri_A"]
 disk = ProtoPlanetaryDisk(
     Ndisk,
     convert_nbody=converter,
-    radius_min=rmin,
-    radius_max=rmax,
+    Rmin=rmin,
+    Rmax=rmax,
     q_out=10,
     discfraction=Mdisk/M_A
 ).result
@@ -159,81 +159,45 @@ bridge.timestep = 0.002 | units.yr
 
 # helper functions 
 
-def get_local_gas_state():
-    """
-    Get density, velocity and internal energy density at specified position from SPH code
-    """
-    embryo = hydro.dm_particles[1]
-    rho, rhovx, rhovy, rhovz, rhoe = hydro.get_hydro_state_at_point(embryo.x, embryo.y, embryo.z) # state at position of embryo
-    v_gas = [rhovx / rho, rhovy / rho, rhovz / rho]
-    v_emb = embryo.velocity
-    v_rel = ((v_gas[0] - v_emb[0])**2 + (v_gas[1] - v_emb[1])**2 + (v_gas[2] - v_emb[2])**2)**0.5
-    return rho, v_gas, v_rel, rhoe
 
 def update_sink_radius():
     """
-    Compute new sink radius corresponding to Hill radius based on updated positions and masses
+    Update the sink radius to the current Hill radius of the embryo.
     """
-    star = hydro.dm_particles[0]
-    embryo = hydro.dm_particles[1]
+    star = get_particle(hydro.dm_particles, key_A)
+    embryo = get_particle(hydro.dm_particles, key_P)
+
     r = (embryo.position - star.position).length()
     r_hill = r * (embryo.mass / (3.0 * star.mass))**(1.0 / 3.0)
+
     sinks[0].sink_radius = r_hill
     return r_hill
 
-def calculate_accretion_rate(efficiency):
+
+def accrete_gas():
     """
-    Hill-sphere accretion prescription:
-    Mdot = efficiency * pi * R_hill^2 * rho * v_eff
-    where v_eff combines embryo-gas drift and Hill shear.
+    Fully accrete all gas particles within the embryo's Hill radius.
     """
+    update_sink_radius()
+    return sinks.accrete(hydro.gas_particles)
 
-    star = get_particle(hydro.dm_particles, key_A)
-    embryo = get_particle(hydro.dm_particles, key_P)
-    rho, v_gas, v_rel, rhoe = get_local_gas_state()
-    r_hill = update_sink_radius()
-    r = (embryo.position - star.position).length()
-    omega = (constants.G * star.mass / r**3).sqrt()
-    v_hill = r_hill * omega
-    v_eff = (v_rel**2 + v_hill**2).sqrt()
-    mdot = efficiency * np.pi * r_hill**2 * rho * v_eff
-    return mdot
 
-def accrete_gas(dt, efficiency=0.01, max_fraction=0.01):
-    embryo = hydro.dm_particles[1] # retrieve embryo 
-    gas = hydro.gas_particles # retrieve gas
+def accretion_step():
+    """
+    Accrete all gas particles within the current Hill radius and
+    record the accreted mass and number of particles.
+    """
+    hill = update_sink_radius()
+    accreted_gas = sinks.accrete(hydro.gas_particles)
 
-    if len(gas) == 0:
-        return 0.0 | units.kg
+    dm = accreted_gas.total_mass() if len(accreted_gas) else 0.0 | units.kg
 
-    mdot = calculate_accretion_rate(efficiency) # compute accretion rate based on Hill-area gas flux
-    requested_mass = mdot * dt  # mass available for accretion at this timestep
-    nearby_gas = sinks.select_too_close(gas)[0] # select gas particles nearby embryo
+    return dict(
+        dm=dm.value_in(units.MEarth),
+        n_affected=len(accreted_gas),
+        hill_au=hill.value_in(units.au)
+    )
 
-    if len(nearby_gas) == 0:
-        return 0.0 | units.kg
-
-    available_mass = (max_fraction * nearby_gas.mass).sum() # max fraction of gas mass allowed to accrete each timestep
-    transferred_mass = min(requested_mass, available_mass) 
-
-    if transferred_mass <= 0 | units.kg:
-        return 0.0 | units.kg
-
-    r_acc = sinks[0].sink_radius
-    r_i = (nearby_gas.position - embryo.position).lengths()
-
-    weights = nearby_gas.mass * np.exp(-(r_i / r_acc)**2)
-    weights /= weights.sum()
-
-    dm = weights * transferred_mass  # amount of mass accreted from each particle   
-    old_mass = embryo.mass
-    new_mass = old_mass + transferred_mass
-    new_momentum = (old_mass * embryo.velocity + (dm.reshape((len(dm), 1)) * nearby_gas.velocity).sum(axis=0)) # p_old + delta_m*delta_v
-    embryo.mass = new_mass
-    embryo.velocity = new_momentum / new_mass
-    nearby_gas.mass -= dm
-
-    return transferred_mass
 
 
 def disk_metrics():
@@ -288,28 +252,6 @@ def disk_stability_metrics():
     eccentricity = float(np.average(np.linalg.norm(evec, axis=1), weights=mb))
     return dict(bound_fraction=float(frac), r90_bound=r90_bound, disk_eccentricity=eccentricity)
 
-# Accretion diagnostics 
-
-def accretion_step(dt, efficiency=0.01, max_fraction=0.01):
-    # Update the sink radius and obtain local gas properties.
-    hill = update_sink_radius()
-    rho, v_gas, v_rel, rhoe = get_local_gas_state()
-    # Record the potential donor particles before accretion.
-    nearby_gas = sinks.select_too_close(hydro.gas_particles)[0]
-    mass_before = np.array([m.value_in(units.kg) for m in nearby_gas.mass])
-    dm = accrete_gas(dt, efficiency=efficiency, max_fraction=max_fraction)
-    mass_after = np.array([m.value_in(units.kg) for m in nearby_gas.mass])
-    dm_particles = mass_before - mass_after
-    n_affected = np.count_nonzero(dm_particles > 0.0)
-    return dict(
-        dm=dm.value_in(units.MEarth),
-        n_affected=n_affected,
-        hill_au=hill.value_in(units.au),
-        kernel_au=np.nan,
-        rho_kg_m3=rho.value_in(units.kg / units.m**3)
-    )
-
-
 # One-year pilot.
 t_start = bridge.model_time
 t_end = t_start + 100 | units.yr
@@ -320,20 +262,17 @@ history = []
 accreted_mass_total = 0.0 | units.MEarth
 
 
+
 def save_record(t, acc=None):
     if acc is None:
         acc = dict(
             dm=0.0,
             n_affected=0,
-            hill_au=np.nan,
-            kernel_au=np.nan,
-            rho_kg_m3=np.nan
+            hill_au=np.nan
         )
 
     m = disk_metrics()
-
-    # Current particle ordering: A at index 0, embryo at index 1.
-    embryo = hydro.dm_particles[1]
+    embryo = get_particle(hydro.dm_particles, key_P)
 
     history.append(dict(
         t=(t - t_start).value_in(units.yr),
@@ -342,11 +281,10 @@ def save_record(t, acc=None):
         n_accreted=acc['n_affected'],
         dm_accreted=acc['dm'],
         hill_au=acc['hill_au'],
-        kernel_au=acc['kernel_au'],
-        rho_kg_m3=acc['rho_kg_m3'],
         **m,
         **disk_stability_metrics()
     ))
+
 
 
 
@@ -355,9 +293,12 @@ save_record(t_start)
 for j in range(1, n_outputs + 1):
     target = t_start + j * output_dt
     bridge.evolve_model(target)
-    acc = accretion_step(output_dt, efficiency=0.01, max_fraction=0.01)
+
+    acc = accretion_step()
     accreted_mass_total += acc['dm'] | units.MEarth
+
     save_record(target, acc)
+
     h = history[-1]
     print(
         f"t={h['t']:.3f} yr, "
@@ -365,8 +306,7 @@ for j in range(1, n_outputs + 1):
         f"embryo={h['embryo_mass']:.6g} Mearth, "
         f"dm={acc['dm']:.3e} Mearth, "
         f"donors={acc['n_affected']}, "
-        f"Hill={acc['hill_au']:.3e} AU, "
-        f"rho={acc['rho_kg_m3']:.3e} kg/m^3",
+        f"Hill={acc['hill_au']:.3e} AU",
         flush=True
     )
 
@@ -374,3 +314,4 @@ print(
     "Total transferred gas mass:",
     f"{accreted_mass_total.value_in(units.MEarth):.6e} Mearth"
 )
+
