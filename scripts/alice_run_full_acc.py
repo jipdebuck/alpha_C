@@ -11,6 +11,8 @@ from amuse.ext.sink import new_sink_particles
 
 # Generating the binary system 
 
+# Test copy for animation 
+
 M_A = 1.0788 | units.Msun
 M_B = 0.9092 | units.Msun
 a = 23.299 | units.au
