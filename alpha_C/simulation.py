@@ -3,8 +3,8 @@ from amuse.units import units, constants
 from amuse.ext.orbital_elements import get_orbital_elements_from_binary
 from amuse.lab import Particles
 from amuse.units.quantities import is_quantity
-from physics import thermal_relaxation, photoevaporation_step, temperature_from_internal_energy, disk_radius_au
-from setup_model import build_simulation, pull_state, push_gas, hill_radius, accretion_step, BODY_ATTRIBUTES
+from alpha_C.physics import thermal_relaxation, photoevaporation_step, temperature_from_internal_energy, disk_radius_au
+from alpha_C.setup_model import build_simulation, pull_state, push_gas, hill_radius, accretion_step, BODY_ATTRIBUTES
 
 
 def weighted_quantile(x, weights, q):

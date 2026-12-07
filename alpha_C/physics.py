@@ -22,7 +22,7 @@ def thermal_relaxation(sim, dt):
         return
     star = sim["dm_bodies"][0]
     R_au = disk_radius_au(gas, star)
-    u_eq = internal_energy_from_temperature(equilibrium_temperature(R_au, sim["params"]))
+    u_eq = internal_energy_from_temperature(equilibrium_temperature(R_au, sim["params"]), sim["params"])
 
     omega_squared = constants.G * star.mass / (R_au | units.au)**3
     omega = np.sqrt(omega_squared.value_in(units.s**-2))          # 1/s

@@ -6,7 +6,7 @@ from amuse.community.huayno.interface import Huayno
 from amuse.community.fi.interface import Fi
 from amuse.couple.bridge import Bridge
 from amuse.ext.sink import new_sink_particles
-from physics import disk_radius_au, equilibrium_temperature, internal_energy_from_temperature, make_photoevaporation_model
+from alpha_C.physics import disk_radius_au, equilibrium_temperature, internal_energy_from_temperature, make_photoevaporation_model
 
 
 def simulation_parameters():
@@ -88,7 +88,7 @@ def make_gas_disk(params, star_A, converter):
     disk.mass = disk_mass / params["N_disk"]
 
     R_au = disk_radius_au(disk, star_A)
-    disk.u = internal_energy_from_temperature(equilibrium_temperature(R_au, params))
+    disk.u = internal_energy_from_temperature(equilibrium_temperature(R_au, params), params)
     return disk
 
 def make_gravity(converter, bodies):
