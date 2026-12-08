@@ -6,6 +6,7 @@ from amuse.community.huayno.interface import Huayno
 from amuse.community.fi.interface import Fi
 from amuse.couple.bridge import Bridge
 from amuse.ext.sink import new_sink_particles
+import numpy as np
 from alpha_C.physics import disk_radius_au, equilibrium_temperature, internal_energy_from_temperature, make_photoevaporation_model
 
 
@@ -22,15 +23,18 @@ def simulation_parameters():
     params["R_disk_out"] = 3.0 | units.au
     params["M_disk"] = 0.001 | units.MSun
     params["N_disk"] = 100000
-    params["q_initial"] = 10
-    params["R_star_sink"] = 1.0 | units.au
+    params["q_initial"] = 40
+    params["R_A_sink"] = 1.0 | units.au
+    params["R_B_sink"] = 1.0 | units.au
+    params["R_escape"] = 100 | units.au
     params["grav_softening"] = 0.01 | units.au
     params["fi_timestep"] = 0.005 | units.yr
     params["bridge_timestep"] = 0.005 | units.yr
     params["pic_coeffs"] = (-0.6344, 6.3587, -26.1445, 56.4477, -67.7403, 43.9212, -13.2316)
     params["T_1au"] = 280.0                      # K
     params["beta_cool"] = 10.0
-    params["physics_timestep"] = 0.02 | units.yr
+    params["physics_timestep"] = 0.05 | units.yr
+    params["n_overview"] = 10000 # gas particles tracked for the animation
     params["photo_boost"] = 1.0                  # 1 = rate as published
     params["photo_n_bins"] = 120
     params["map_half_width"] = 5.0 | units.au
@@ -91,6 +95,22 @@ def make_gas_disk(params, star_A, converter):
     disk.u = internal_energy_from_temperature(equilibrium_temperature(R_au, params), params)
     return disk
 
+def check_disk_thickness(gas, star, params):
+    R_au = disk_radius_au(gas, star)
+    z_au = (gas.z - star.z).value_in(units.au)
+    ring = (R_au > 1.8) & (R_au < 2.2)
+    if np.sum(ring) < 10:
+        return None
+    sigma_z = np.std(z_au[ring])
+    temperature = equilibrium_temperature(2.0, params)
+    cs_squared = constants.kB * (temperature | units.K) / (params["mu"] * constants.proton_mass)
+    omega_squared = constants.G * star.mass / (2.0 | units.au) ** 3
+    h_hydrostatic = np.sqrt((cs_squared / omega_squared).value_in(units.au**2))
+    ratio = sigma_z / h_hydrostatic
+    print(f"disk thickness at 2 au: sigma_z={sigma_z:.4f} au, cs/Omega={h_hydrostatic:.4f} au, ratio={ratio:.2f}. "
+          f"If far from 1, try q_initial ~ {params['q_initial'] / ratio:.0f}", flush=True)
+    return ratio
+
 def make_gravity(converter, bodies):
     gravity = Huayno(converter)
     gravity.particles.add_particles(bodies)
@@ -146,9 +166,21 @@ def build_simulation(params):
     gravity = make_gravity(converter, grav_body)
     hydro = make_hydro(converter, gas, dm_bodies, params)
     bridge = make_bridge(gravity, hydro, params)
-    ledger = {"m_gas_initial_msun": gas.mass.sum().value_in(units.MSun),
-              "m_star_accreted_msun": 0.0, "m_embryo_accreted_msun": 0.0,
-              "m_photoevap_msun": 0.0, "n_star": 0, "n_embryo": 0}
+    ledger = {
+    "m_gas_initial_msun": gas.mass.sum().value_in(units.MSun),
+    "m_star_initial_msun": dm_bodies[0].mass.value_in(units.MSun),
+    "m_embryo_initial_msun": dm_bodies[1].mass.value_in(units.MSun),
+    "m_B_initial_msun": grav_body[0].mass.value_in(units.MSun),
+    "m_star_accreted_msun": 0.0,
+    "m_embryo_accreted_msun": 0.0,
+    "m_B_accreted_msun": 0.0,
+    "m_photoevap_msun": 0.0,
+    "m_escaped_msun": 0.0,
+    "n_star": 0,
+    "n_embryo": 0,
+    "n_B": 0,
+    "n_escape": 0
+}
     sim = {"params": params, "converter": converter, "dm_bodies": dm_bodies,
            "grav_body": grav_body, "gas": gas, "gravity": gravity, "hydro": hydro,
            "bridge": bridge, "channels": {}, "ledger": ledger}
@@ -158,10 +190,12 @@ def build_simulation(params):
     return sim
 
 def make_sinks(sim):
-    star_sink = new_sink_particles(sim["hydro"].dm_particles[0:1].as_set(), sink_radius=sim["params"]["R_star_sink"])
+    star_sink = new_sink_particles(sim["hydro"].dm_particles[0:1].as_set(), sink_radius=sim["params"]["R_A_sink"])
     embryo_sink = new_sink_particles(sim["hydro"].dm_particles[1:2].as_set(), sink_radius=0.001 | units.au) # sink radius will be updated to Hill
+    star_B_sink = new_sink_particles(sim["gravity"].particles[0:1].as_set(), sink_radius=sim["params"]["R_B_sink"])
     sim["star_sink"] = star_sink
     sim["embryo_sink"] = embryo_sink
+    sim["star_B_sink"] = star_B_sink
 
 def hill_radius(sim):
     star = sim["dm_bodies"][0]
@@ -170,34 +204,60 @@ def hill_radius(sim):
     mass_ratio = planet.mass / (3 * star.mass)
     return separation * mass_ratio ** (1.0 / 3.0)
 
-def refresh_gas_channels(sim):
-    """Recreate the local gas set and its channels after particle removal."""
-    gas = Particles()
-    gas.add_particles(sim["hydro"].gas_particles)
-    sim["gas"] = gas
+def remove_from_local_gas(sim, keys):
+    gas = sim["gas"]
+    gas.remove_particles(gas[np.isin(gas.key, keys)])
     make_gas_channels(sim)
 
 
+
 def accretion_step(sim):
-    """Accrete gas onto the star and embryo directly from Fi."""
+    """Accrete gas onto star A, the embryo and star B."""
     gas = sim["hydro"].gas_particles
+
     accreted_star = sim["star_sink"].accrete(gas)
     sim["channels"]["dm_from_code"].copy_attributes(BODY_ATTRIBUTES)
     r_hill = hill_radius(sim)
     sim["embryo_sink"][0].sink_radius = r_hill
     accreted_embryo = sim["embryo_sink"].accrete(gas)
+    accreted_star_B = sim["star_B_sink"].accrete(gas)
     sim["channels"]["dm_from_code"].copy_attributes(BODY_ATTRIBUTES)
-    dm_star = (accreted_star.total_mass().value_in(units.MSun) if len(accreted_star) > 0 else 0.0)
-    dm_embryo = (accreted_embryo.total_mass().value_in(units.MSun) if len(accreted_embryo) > 0 else 0.0)
-    n_star = len(accreted_star)
-    n_embryo = len(accreted_embryo)
-    if n_star + n_embryo > 0:
-        refresh_gas_channels(sim)
-    
+    sim["channels"]["bodies_from_gravity"].copy_attributes(BODY_ATTRIBUTES)
+
+    dm_star = accreted_star.total_mass().value_in(units.MSun) if len(accreted_star) else 0.0
+    dm_embryo = accreted_embryo.total_mass().value_in(units.MSun) if len(accreted_embryo) else 0.0
+    dm_B = accreted_star_B.total_mass().value_in(units.MSun) if len(accreted_star_B) else 0.0
+
+    accreted = [accreted_star, accreted_embryo, accreted_star_B]
+    accreted = [particles for particles in accreted if len(particles) > 0]
+
+    if accreted:
+        keys = np.concatenate([particles.key for particles in accreted])
+        remove_from_local_gas(sim, keys)
+
     return {
         "dm_star_msun": dm_star,
         "dm_embryo_msun": dm_embryo,
-        "n_star": n_star,
-        "n_embryo": n_embryo,
+        "dm_B_msun": dm_B,
+        "n_star": len(accreted_star),
+        "n_embryo": len(accreted_embryo),
+        "n_B": len(accreted_star_B),
         "hill_au": r_hill.value_in(units.au)
     }
+
+def remove_lost_gas(sim):
+    params = sim["params"]
+    gas = sim["gas"]
+    result = {"m_escaped_msun": 0.0, "n_escaped": 0}
+    if len(gas) == 0:
+        return result
+    star_A = sim["dm_bodies"][0]
+    far_away = ((gas.position - star_A.position).lengths() > params["R_escape"])
+    if np.any(far_away):
+        escaped = gas[far_away]
+        result["m_escaped_msun"] = escaped.mass.sum().value_in(units.MSun)
+        result["n_escaped"] = len(escaped)
+        keys = escaped.key.copy()
+        sim["hydro"].gas_particles.remove_particles(escaped)
+        remove_from_local_gas(sim, keys)
+    return result
