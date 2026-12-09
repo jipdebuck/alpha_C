@@ -7,7 +7,7 @@ def disk_radius_au(gas, star):
     return np.sqrt(dx**2 + dy**2)
 
 def equilibrium_temperature(R_au, params):
-    return params["T_1au"] * R_au**(-0.5)            # plain numbers, in K
+    return params["T_1au"] * 1.51**0.25 * R_au**(-0.5)            # plain numbers, in K. 1.51 is luminosity
 
 def internal_energy_from_temperature(T_K, params):
     return constants.kB * (T_K | units.K) / ((params["gamma"] - 1.0) * params["mu"] * constants.proton_mass)
