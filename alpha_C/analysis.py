@@ -341,3 +341,76 @@ def compare_runs(paths, labels, out_dir, t_max=None):
     fig.tight_layout()
     fig.savefig(os.path.join(out_dir, "comparison.png"), dpi=150)
     plt.close(fig)
+
+
+
+def plot_accretion_comparison(paths, initial_masses, out_dir, t_max=None, font_TNR=False):
+    os.makedirs(out_dir, exist_ok=True)
+    if font_TNR:
+        import matplotlib as mpl 
+        mpl.rcParams['font.family'] = "serif"
+        mpl.rcParams['font.serif'] = "Times New Roman"
+        mpl.rcParams['text.usetex'] = True
+
+    colors = ["deepskyblue", "firebrick", "darkgoldenrod"]
+
+    plt.rcParams.update({
+        "font.family": "serif",
+        "font.serif": ["Times New Roman"],
+        "mathtext.fontset": "custom",
+        "mathtext.rm": "Times New Roman",
+        "mathtext.it": "Times New Roman:italic",
+        "mathtext.bf": "Times New Roman:bold",
+        "font.size": 16,
+        "axes.labelsize": 16,
+        "axes.titlesize": 16,
+        "legend.fontsize": 14,
+        "xtick.labelsize": 14,
+        "ytick.labelsize": 14,
+        "axes.linewidth": 1,
+        "xtick.direction": "in",
+        "ytick.direction": "in",
+        "xtick.top": True,
+        "ytick.right": True,
+        "lines.linewidth": 2,
+    })
+
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4))
+    for path, mass, color in zip(paths, initial_masses, colors):
+        d = load_results(path)
+        t = d["h_time_yr"]
+        gain = d["h_planet_mass_mearth"] - d["h_planet_mass_mearth"][0]
+        keep = t <= (t_max if t_max is not None else t.max())
+        t = t[keep]
+        gain = gain[keep]
+        if len(t) < 3:
+            continue
+        rate = np.gradient(gain, t)
+        window = max(3, len(t) // 40)
+        window = min(window, len(t) if len(t) % 2 else len(t) - 1)
+        if window % 2 == 0:
+            window -= 1
+        kernel = np.ones(window) / window
+        pad = window // 2
+        rate = np.convolve(np.pad(rate, pad, mode="edge"), kernel, mode="valid")
+        label = rf"${mass:g}\,M_\oplus$"
+        axes[0].plot(t, gain, color=color, label=label)
+        axes[1].plot(t, rate, color=color, label=label)
+
+    axes[0].set_xlabel("Time [yr]")
+    axes[0].set_ylabel(r"Accreted mass [$M_\oplus$]")
+    axes[0].set_yscale("log")
+
+    axes[1].set_xlabel("Time [yr]")
+    axes[1].set_ylabel(r"Accretion rate [$M_\oplus\,\mathrm{yr}^{-1}$]")
+    axes[1].set_yscale("log")
+    for ax in axes:
+        ax.grid(False)
+        ax.margins(x=0.02)
+
+    # One shared legend.
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper center", ncol=3, frameon=False, bbox_to_anchor=(0.5, 1.02))
+    fig.tight_layout(rect=[0, 0, 1, 0.91])
+    fig.savefig(os.path.join(out_dir, "accretion_comparison.pdf"), bbox_inches="tight")
+    plt.close(fig)

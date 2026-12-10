@@ -6,6 +6,10 @@ from amuse.units.quantities import is_quantity
 from alpha_C.physics import thermal_relaxation, photoevaporation_step, temperature_from_internal_energy, disk_radius_au, equilibrium_temperature
 from alpha_C.setup_model import build_simulation, pull_state, push_gas, hill_radius, accretion_step, remove_lost_gas, BODY_ATTRIBUTES
 from scipy.ndimage import gaussian_filter
+import json
+import os
+import pickle
+from amuse.io import write_set_to_file
 
 def weighted_quantile(x, weights, q):
     if len(x) == 0 or np.sum(weights) == 0:
@@ -167,6 +171,92 @@ def save_results(path, history, snapshots, params):
     data["p_true_an_deg"] = params["true_an"].value_in(units.deg)
     np.savez_compressed(path, **data)
 
+def _atomic_write_set(particles, path):
+    """Write an AMUSE particle set to a temporary file, then replace the target."""
+    temporary_path = path[:-6] + ".tmp.amuse" if path.endswith(".amuse") else path + ".tmp"
+    write_set_to_file(particles, temporary_path, "amuse", overwrite_file=True)
+    os.replace(temporary_path, path)
+
+def _json_default(value):
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serialisable")
+
+def save_state(sim, prefix):
+    """Save a synchronised state dump at a clean timestep boundary."""
+    # Refresh local gas, A/embryo, and B from the codes before writing.
+    pull_state(sim)
+    check_particle_sync(sim, "before checkpoint")
+
+    gas_path = prefix + "_gas.amuse"
+    dm_path = prefix + "_dm.amuse"
+    B_path = prefix + "_B.amuse"
+    ledger_path = prefix + "_ledger.json"
+    params_path = prefix + "_params.pkl"
+
+    # Save the Fi gas set, rather than only the local mirror, so code-side
+    # SPH attributes (including any adaptive smoothing-length state) are retained.
+    gas_state = sim["hydro"].gas_particles.copy()
+    _atomic_write_set(gas_state, gas_path)
+    _atomic_write_set(sim["dm_bodies"], dm_path)
+    _atomic_write_set(sim["grav_body"], B_path)
+
+    temporary_path = params_path + ".tmp"
+    with open(temporary_path, "wb") as f:
+        pickle.dump(sim["params"], f, protocol=pickle.HIGHEST_PROTOCOL)
+    os.replace(temporary_path, params_path)
+
+    # Write the metadata/ledger last. Its presence marks a complete checkpoint.
+    metadata = {
+        "time_yr": float(sim["bridge"].model_time.value_in(units.yr)),
+        "n_gas": len(gas_state),
+        "ledger": sim["ledger"],
+    }
+    temporary_path = ledger_path + ".tmp"
+    with open(temporary_path, "w") as f:
+        json.dump(metadata, f, indent=2, default=_json_default)
+    os.replace(temporary_path, ledger_path)
+
+    print(f"Saved state checkpoint at t={metadata['time_yr']:.2f} yr: {prefix}", flush=True)
+
+def probe_fi(sim, label):
+    try:
+        sim["hydro"].gas_particles.copy()
+    except Exception as exc:
+        t = sim["bridge"].model_time.value_in(units.yr)
+        print(f"\nFi gas copy failed: {label} at t={t:.2f} yr", flush=True)
+        print(repr(exc), flush=True)
+        print("Keeping the last valid periodic checkpoint; not saving a potentially stale failure state.", flush=True)
+        raise
+
+def check_particle_sync(sim, label):
+    """Require local and Fi gas sets to contain exactly the same particle keys."""
+    local_keys = np.asarray(sim["gas"].key)
+    code_keys = np.asarray(sim["hydro"].gas_particles.key)
+
+    if len(local_keys) != len(code_keys):
+        same_keys = False
+    else:
+        same_keys = np.array_equal(np.sort(local_keys), np.sort(code_keys))
+
+    if not same_keys:
+        missing_in_code = np.setdiff1d(local_keys, code_keys)
+        missing_local = np.setdiff1d(code_keys, local_keys)
+        message = (
+            f"Gas particle key mismatch ({label}): "
+            f"local={len(local_keys)}, Fi={len(code_keys)}, "
+            f"missing_in_Fi={len(missing_in_code)}, "
+            f"missing_local={len(missing_local)}"
+        )
+        print(message, flush=True)
+        if len(missing_in_code):
+            print(f"First keys missing in Fi: {missing_in_code[:10]}", flush=True)
+        if len(missing_local):
+            print(f"First keys missing locally: {missing_local[:10]}", flush=True)
+        raise RuntimeError(message)
+
 def run_simulation(params, end_time, diagnostic_interval, snapshot_interval, out_path=None,
                    checkpoint_interval=None):
     sim = build_simulation(params)
@@ -193,12 +283,17 @@ def run_simulation(params, end_time, diagnostic_interval, snapshot_interval, out
         for step in range(1, n_steps + 1):
             time = step * physics_dt                       # no accumulated rounding error
             sim["bridge"].evolve_model(time)               # Bridge does its own smaller steps
+            probe_fi(sim, "after bridge evolve")
 
             pull_state(sim)
+            probe_fi(sim, "after pull_state")
             thermal_relaxation(sim, physics_dt)
             ledger["m_photoevap_msun"] += photoevaporation_step(sim, physics_dt)
             push_gas(sim)
+            probe_fi(sim, "after push_gas")
             acc = accretion_step(sim)
+            check_particle_sync(sim, "after accretion")
+            probe_fi(sim, "after accretion_step")
 
             ledger["m_star_accreted_msun"] += acc["dm_star_msun"]
             ledger["m_embryo_accreted_msun"] += acc["dm_embryo_msun"]
@@ -209,6 +304,8 @@ def run_simulation(params, end_time, diagnostic_interval, snapshot_interval, out
             ledger["n_B"] += acc["n_B"]
 
             lost = remove_lost_gas(sim)
+            probe_fi(sim, "after remove_lost_gas")
+            check_particle_sync(sim, "after removal")
             ledger["m_escaped_msun"] += lost["m_escaped_msun"]
             ledger["n_escape"] += lost["n_escaped"]
 
@@ -224,11 +321,17 @@ def run_simulation(params, end_time, diagnostic_interval, snapshot_interval, out
                       f"e_p={h['e_planet']:.3f}, sink={acc['hill_au']:.3f} au, "
                       f"closure_gas={h['closure_gas_msun']:.1e}", flush=True)
             
-            if out_path is not None and step % steps_per_checkpoint == 0:
-                save_results(out_path, history, snapshots, params)
-
             if step % steps_per_snapshot == 0:
                 snapshots.append(make_snapshot(sim))
+
+            if out_path is not None and step % steps_per_checkpoint == 0:
+                # Save only after all particle removals and diagnostics for this step.
+                # Each checkpoint gets its own time-stamped filename; previous ones remain intact.
+                save_results(out_path, history, snapshots, params)
+                checkpoint_time = sim["bridge"].model_time.value_in(units.yr)
+                checkpoint_base = os.path.splitext(out_path)[0]
+                checkpoint_prefix = f"{checkpoint_base}_checkpoint_{checkpoint_time:08.2f}yr"
+                save_state(sim, checkpoint_prefix)
     finally:
         if out_path is not None:
             save_results(out_path, history, snapshots, params)      # also runs after a crash or Ctrl-C

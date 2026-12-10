@@ -214,13 +214,32 @@ def remove_from_local_gas(sim, keys):
 def accretion_step(sim):
     """Accrete gas onto star A, the embryo and star B."""
     gas = sim["hydro"].gas_particles
-
-    accreted_star = sim["star_sink"].accrete(gas)
+    try:
+        accreted_star = sim["star_sink"].accrete(gas)
+    except Exception:
+        print(
+        f"ERROR during star A accretion at "
+        f"t={sim['bridge'].model_time.value_in(units.yr):.2f} yr",
+        flush=True)
+        raise
     sim["channels"]["dm_from_code"].copy_attributes(BODY_ATTRIBUTES)
     r_hill = hill_radius(sim)
     sim["embryo_sink"][0].sink_radius = r_hill
-    accreted_embryo = sim["embryo_sink"].accrete(gas)
-    accreted_star_B = sim["star_B_sink"].accrete(gas)
+    try:
+        accreted_embryo = sim["embryo_sink"].accrete(gas)
+    except Exception:
+        print(
+            f"ERROR during embryo accretion at "
+            f"t={sim['bridge'].model_time.value_in(units.yr):.2f} yr",
+            flush=True)
+        raise
+    try:
+        accreted_star_B = sim["star_B_sink"].accrete(gas)
+    except Exception:
+        print(f"ERROR during star B accretion at "
+                f"t={sim['bridge'].model_time.value_in(units.yr):.2f} yr",
+                flush=True)
+        raise
     sim["channels"]["dm_from_code"].copy_attributes(BODY_ATTRIBUTES)
     sim["channels"]["bodies_from_gravity"].copy_attributes(BODY_ATTRIBUTES)
 
@@ -252,12 +271,14 @@ def remove_lost_gas(sim):
     if len(gas) == 0:
         return result
     star_A = sim["dm_bodies"][0]
-    far_away = ((gas.position - star_A.position).lengths() > params["R_escape"])
+    far_away = (gas.position - star_A.position).lengths() > params["R_escape"]
     if np.any(far_away):
         escaped = gas[far_away]
         result["m_escaped_msun"] = escaped.mass.sum().value_in(units.MSun)
         result["n_escaped"] = len(escaped)
         keys = escaped.key.copy()
-        sim["hydro"].gas_particles.remove_particles(escaped)
+        hydro_gas = sim["hydro"].gas_particles
+        escaped_in_code = hydro_gas[np.isin(hydro_gas.key, keys)]
+        hydro_gas.remove_particles(escaped_in_code)
         remove_from_local_gas(sim, keys)
     return result
