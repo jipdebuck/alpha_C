@@ -36,6 +36,7 @@ def simulation_parameters():
     params["physics_timestep"] = 0.05 | units.yr
     params["n_overview"] = 10000 # gas particles tracked for the animation
     params["photo_boost"] = 1.0                  # 1 = rate as published
+    params["photo_floor_fraction"] = 0.1
     params["photo_n_bins"] = 120
     params["map_half_width"] = 5.0 | units.au
     params["map_bins"] = 200
@@ -110,6 +111,17 @@ def check_disk_thickness(gas, star, params):
     print(f"disk thickness at 2 au: sigma_z={sigma_z:.4f} au, cs/Omega={h_hydrostatic:.4f} au, ratio={ratio:.2f}. "
           f"If far from 1, try q_initial ~ {params['q_initial'] / ratio:.0f}", flush=True)
     return ratio
+
+def remove_photoevaporated(sim):
+    keys = sim.pop("photo_remove_keys", None)
+    if keys is None or len(keys) == 0:
+        return 0.0
+    gas = sim["gas"]
+    remaining = gas[np.isin(gas.key, keys)].mass.sum().value_in(units.MSun)
+    fi_gas = sim["hydro"].gas_particles
+    fi_gas.remove_particles(fi_gas[np.isin(fi_gas.key, keys)])
+    remove_from_local_gas(sim, keys)
+    return remaining
 
 def make_gravity(converter, bodies):
     gravity = Huayno(converter)

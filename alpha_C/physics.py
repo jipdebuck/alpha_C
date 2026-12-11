@@ -60,6 +60,12 @@ def photoevaporation_step(sim, dt):
             loss_fraction[i] = min(wanted, 0.1)     # never strip more than 10% of a bin per step
 
     new_mass = mass.copy()
-    new_mass[in_range] = mass[in_range] * (1.0 - loss_fraction[bin_index[in_range]])
-    gas.mass = new_mass | units.MSun
-    return mass.sum() - new_mass.sum()
+    new_mass[in_range] *= 1.0 - loss_fraction[bin_index[in_range]]
+
+    params = sim["params"]
+    initial_particle_mass = params["M_disk"].value_in(units.MSun) / params["N_disk"]
+    mass_floor = max(params.get("photo_floor_fraction", 0.1) * initial_particle_mass, 1e-9)
+
+    gas.mass = new_mass | units.MSun                      # local only, nothing is pushed to Fi yet
+    sim["photo_remove_keys"] = gas.key[new_mass < mass_floor].copy()
+    return mass.sum() - new_mass.sum()                    # erosion only; the rest is counted at removal

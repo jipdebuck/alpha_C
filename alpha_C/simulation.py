@@ -4,7 +4,7 @@ from amuse.ext.orbital_elements import get_orbital_elements_from_binary
 from amuse.lab import Particles
 from amuse.units.quantities import is_quantity
 from alpha_C.physics import thermal_relaxation, photoevaporation_step, temperature_from_internal_energy, disk_radius_au, equilibrium_temperature
-from alpha_C.setup_model import build_simulation, pull_state, push_gas, hill_radius, accretion_step, remove_lost_gas, BODY_ATTRIBUTES
+from alpha_C.setup_model import build_simulation, pull_state, push_gas, hill_radius, accretion_step, remove_lost_gas, BODY_ATTRIBUTES, remove_photoevaporated
 from scipy.ndimage import gaussian_filter
 import json
 import os
@@ -289,6 +289,7 @@ def run_simulation(params, end_time, diagnostic_interval, snapshot_interval, out
             probe_fi(sim, "after pull_state")
             thermal_relaxation(sim, physics_dt)
             ledger["m_photoevap_msun"] += photoevaporation_step(sim, physics_dt)
+            ledger["m_photoevap_msun"] += remove_photoevaporated(sim)      # before push_gas
             push_gas(sim)
             probe_fi(sim, "after push_gas")
             acc = accretion_step(sim)
