@@ -169,6 +169,7 @@ def save_results(path, history, snapshots, params):
     data["p_photo_boost"] = params["photo_boost"]
     data["p_T_1au"] = params["T_1au"]
     data["p_true_an_deg"] = params["true_an"].value_in(units.deg)
+    data["p_seed"] = params["seed"]
     np.savez_compressed(path, **data)
 
 def _atomic_write_set(particles, path):

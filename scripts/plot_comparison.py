@@ -16,6 +16,6 @@ paths = [
 
 initial_masses = [0.1, 1, 10]
 
-#plot_accretion_comparison(paths, initial_masses, out_dir="/home/jipdebuck/results_10/", font_TNR=True, t_max=100)
+plot_accretion_comparison(paths, initial_masses, out_dir="/home/jipdebuck/results_10/", font_TNR=True, t_max=100)
 #plot_orbits_comparison(paths, initial_masses, out_dir="/home/jipdebuck/results_10/", t_max=100, font_TNR=True)
-make_all(npz_path=paths[0], out_dir="/home/jipdebuck/results_0.1/", animate=False, plot_radius=None)
+#make_all(npz_path=paths[0], out_dir="/home/jipdebuck/results_0.1/", animate=False, plot_radius=None)

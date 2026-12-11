@@ -345,16 +345,100 @@ def compare_runs(paths, labels, out_dir, t_max=None):
 
 
 
+# def plot_accretion_comparison(paths, initial_masses, out_dir, t_max=None, font_TNR=False):
+#     os.makedirs(out_dir, exist_ok=True)
+#     if font_TNR:
+#         import matplotlib as mpl 
+#         mpl.rcParams['font.family'] = "serif"
+#         mpl.rcParams['font.serif'] = "Times New Roman"
+#         mpl.rcParams['text.usetex'] = True
+
+#     colors = ["deepskyblue", "firebrick", "darkgoldenrod"]
+
+#     plt.rcParams.update({
+#         "font.family": "serif",
+#         "font.serif": ["Times New Roman"],
+#         "mathtext.fontset": "custom",
+#         "mathtext.rm": "Times New Roman",
+#         "mathtext.it": "Times New Roman:italic",
+#         "mathtext.bf": "Times New Roman:bold",
+#         "font.size": 16,
+#         "axes.labelsize": 16,
+#         "axes.titlesize": 16,
+#         "legend.fontsize": 14,
+#         "xtick.labelsize": 14,
+#         "ytick.labelsize": 14,
+#         "axes.linewidth": 1,
+#         "xtick.direction": "in",
+#         "ytick.direction": "in",
+#         "xtick.top": True,
+#         "ytick.right": True,
+#         "lines.linewidth": 2,
+#     })
+
+#     fig, axes = plt.subplots(1, 2, figsize=(10, 4))
+#     for path, mass, color in zip(paths, initial_masses, colors):
+#         d = load_results(path)
+#         t = d["h_time_yr"]
+#         gain = d["h_planet_mass_mearth"] - d["h_planet_mass_mearth"][0]
+#         keep = t <= (t_max if t_max is not None else t.max())
+#         t = t[keep]
+#         gain = gain[keep]
+#         if len(t) < 3:
+#             continue
+#         rate = np.gradient(gain, t)
+#         # Smooth over a 1-year time window.
+#         dt = np.median(np.diff(t))
+#         window = max(1, int(round(3 / dt)))
+
+#         # Ensure an odd window.
+#         if window % 2 == 0:
+#             window += 1
+
+#         # Do not use a window larger than the available data.
+#         window = min(window, len(t) if len(t) % 2 else len(t) - 1)
+
+#         kernel = np.ones(window) / window
+#         pad = window // 2
+
+#         rate = np.convolve(
+#             np.pad(rate, pad, mode="edge"),
+#             kernel,
+#             mode="valid"
+#         )
+#         average_rate = np.mean(rate)
+#         print(f"Initial embryo mass {mass:g} Mearth: "
+#       f"mean accretion rate = {average_rate:.4e} Mearth/yr")
+#         label = rf"${mass:g}\,M_\oplus$"
+#         axes[0].plot(t, gain, color=color, label=label)
+#         axes[1].plot(t, rate, color=color, label=label)
+
+#     axes[0].set_xlabel("Time [yr]")
+#     axes[0].set_ylabel(r"Accreted mass [$M_\oplus$]")
+#     axes[0].set_yscale("log")
+
+#     axes[1].set_xlabel("Time [yr]")
+#     axes[1].set_ylabel(r"Accretion rate [$M_\oplus\,\mathrm{yr}^{-1}$]")
+#     axes[1].set_yscale("log")
+#     for ax in axes:
+#         ax.grid(False)
+#         ax.margins(x=0.02)
+
+#     # One shared legend.
+#     handles, labels = axes[0].get_legend_handles_labels()
+#     fig.legend(handles, labels, loc="upper center", ncol=3, frameon=False, bbox_to_anchor=(0.5, 1.02))
+#     fig.tight_layout(rect=[0, 0, 1, 0.91])
+#     fig.savefig(os.path.join(out_dir, "accretion_comparison.pdf"), bbox_inches="tight")
+#     plt.close(fig)
+
 def plot_accretion_comparison(paths, initial_masses, out_dir, t_max=None, font_TNR=False):
     os.makedirs(out_dir, exist_ok=True)
     if font_TNR:
-        import matplotlib as mpl 
+        import matplotlib as mpl
         mpl.rcParams['font.family'] = "serif"
         mpl.rcParams['font.serif'] = "Times New Roman"
         mpl.rcParams['text.usetex'] = True
-
     colors = ["deepskyblue", "firebrick", "darkgoldenrod"]
-
     plt.rcParams.update({
         "font.family": "serif",
         "font.serif": ["Times New Roman"],
@@ -365,7 +449,6 @@ def plot_accretion_comparison(paths, initial_masses, out_dir, t_max=None, font_T
         "font.size": 16,
         "axes.labelsize": 16,
         "axes.titlesize": 16,
-        "legend.fontsize": 14,
         "xtick.labelsize": 14,
         "ytick.labelsize": 14,
         "axes.linewidth": 1,
@@ -373,62 +456,22 @@ def plot_accretion_comparison(paths, initial_masses, out_dir, t_max=None, font_T
         "ytick.direction": "in",
         "xtick.top": True,
         "ytick.right": True,
-        "lines.linewidth": 2,
+        "lines.linewidth": 3,
     })
-
-    fig, axes = plt.subplots(1, 2, figsize=(10, 4))
+    fig, ax = plt.subplots(figsize=(5, 4))
     for path, mass, color in zip(paths, initial_masses, colors):
         d = load_results(path)
         t = d["h_time_yr"]
         gain = d["h_planet_mass_mearth"] - d["h_planet_mass_mearth"][0]
         keep = t <= (t_max if t_max is not None else t.max())
-        t = t[keep]
-        gain = gain[keep]
-        if len(t) < 3:
-            continue
-        rate = np.gradient(gain, t)
-        # Smooth over a 1-year time window.
-        dt = np.median(np.diff(t))
-        window = max(1, int(round(3 / dt)))
-
-        # Ensure an odd window.
-        if window % 2 == 0:
-            window += 1
-
-        # Do not use a window larger than the available data.
-        window = min(window, len(t) if len(t) % 2 else len(t) - 1)
-
-        kernel = np.ones(window) / window
-        pad = window // 2
-
-        rate = np.convolve(
-            np.pad(rate, pad, mode="edge"),
-            kernel,
-            mode="valid"
-        )
-        average_rate = np.mean(rate)
-        print(f"Initial embryo mass {mass:g} Mearth: "
-      f"mean accretion rate = {average_rate:.4e} Mearth/yr")
-        label = rf"${mass:g}\,M_\oplus$"
-        axes[0].plot(t, gain, color=color, label=label)
-        axes[1].plot(t, rate, color=color, label=label)
-
-    axes[0].set_xlabel("Time [yr]")
-    axes[0].set_ylabel(r"Accreted mass [$M_\oplus$]")
-    axes[0].set_yscale("log")
-
-    axes[1].set_xlabel("Time [yr]")
-    axes[1].set_ylabel(r"Accretion rate [$M_\oplus\,\mathrm{yr}^{-1}$]")
-    axes[1].set_yscale("log")
-    for ax in axes:
-        ax.grid(False)
-        ax.margins(x=0.02)
-
-    # One shared legend.
-    handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="upper center", ncol=3, frameon=False, bbox_to_anchor=(0.5, 1.02))
-    fig.tight_layout(rect=[0, 0, 1, 0.91])
-    fig.savefig(os.path.join(out_dir, "accretion_comparison.pdf"), bbox_inches="tight")
+        ax.plot(t[keep], gain[keep], color=color)
+    ax.set_xlabel("Time [yr]")
+    ax.set_ylabel(r"Accreted mass [$M_\oplus$]")
+    ax.set_yscale("log")
+    ax.grid(False)
+    ax.margins(x=0.02)
+    fig.tight_layout()
+    fig.savefig(os.path.join(out_dir, "accretion_comparison.png"), dpi=600, bbox_inches="tight")
     plt.close(fig)
 
 
@@ -501,167 +544,73 @@ def plot_orbits_comparison(paths, initial_masses, out_dir, t_max=None, font_TNR=
 
 
 
-def plot_disk_snapshots(
-    d, out_dir,
-    times=(0.0, 45.5, 90.0),
-    stage_labels=("Initial disc", "First pericentre passage", "Post-pericentre evolution"),
-    plot_radius=4.5
-):
-    """Plot three disk snapshots on a white background."""
+
+def plot_disk_snapshots(d, out_dir, times=(0.0, 45.5, 90.0), stage_labels=("Initial disc", "First pericentre passage", "Post-pericentre evolution"), 
+                        plot_radius=4.5):
     os.makedirs(out_dir, exist_ok=True)
     from matplotlib.colors import LinearSegmentedColormap
-    import matplotlib as mpl 
-    mpl.rcParams['font.family'] = "serif"
-    mpl.rcParams['font.serif'] = "Times New Roman"
-    mpl.rcParams['text.usetex'] = True
+    import matplotlib as mpl
+    mpl.rcParams["font.family"] = "serif"
+    mpl.rcParams["font.serif"] = "Times New Roman"
+    mpl.rcParams["text.usetex"] = True
 
     base = plt.get_cmap("inferno")
     colors = base(np.linspace(0, 1, 256))
-
-# Gradually transition from white to the original inferno colours.
-    colors[:120] = np.linspace(
-    [1, 1, 1, 1],
-    colors[120],
-    120
-)
-
-    cmap = LinearSegmentedColormap.from_list(
-    "inferno_white", colors
-)
+    colors[:120] = np.linspace([1, 1, 1, 1], colors[120], 120)
+    cmap = LinearSegmentedColormap.from_list("inferno_white", colors)
 
     t = d["s_time_yr"]
     sigma = d["s_sigma_map"]
     planet = d["s_planet_position"]
     half = float(d["p_map_half_width_au"])
 
-    # Find snapshots closest to the requested times.
     indices = [np.argmin(np.abs(t - target)) for target in times]
-
-    # Shared logarithmic colour scale.
     positive = sigma[np.isfinite(sigma) & (sigma > 0)]
     if len(positive) == 0:
         raise ValueError("No positive surface-density values found.")
-
     vmin = np.percentile(positive, 2)
     vmax = np.percentile(positive, 99.9)
     norm = LogNorm(vmin=vmin, vmax=vmax)
 
-
-    # Coordinates of the map pixels.
     ny, nx = sigma.shape[1:]
     x = np.linspace(-half, half, nx)
     y = np.linspace(-half, half, ny)
     xx, yy = np.meshgrid(x, y)
+    outside = xx**2 + yy**2 > plot_radius**2 if plot_radius is not None else np.zeros_like(xx, dtype=bool)
 
-    # Optional radial mask to hide the outermost regions.
-    if plot_radius is not None:
-        outside = xx**2 + yy**2 > plot_radius**2
-    else:
-        outside = np.zeros_like(xx, dtype=bool)
-
-    fig, axes = plt.subplots(
-        1, 3, figsize=(16, 5.2),
-        facecolor="white"
-    )
+    fig, axes = plt.subplots(1, 3, figsize=(16, 5.2), facecolor="white")
 
     def add_glow(ax, x, y, color, layers):
-        """Create a soft glow using overlapping transparent markers."""
         for size, alpha in layers:
-            ax.scatter(
-                x, y, s=size, color=color,
-                alpha=alpha, edgecolors="none",
-                zorder=5
-            )
+            ax.scatter(x, y, s=size, color=color, alpha=alpha, edgecolors="none", zorder=5)
 
     for ax, i, stage in zip(axes, indices, stage_labels):
         ax.set_facecolor("white")
+        current_sigma = np.ma.masked_where(outside | ~np.isfinite(sigma[i]) | (sigma[i] <= 0), sigma[i])
+        image = ax.imshow(current_sigma, origin="lower", extent=[-half, half, -half, half], norm=norm, cmap=cmap, interpolation="bilinear")
 
-        # Surface-density map.
-        current_sigma = np.ma.masked_where(
-            outside | ~np.isfinite(sigma[i]) | (sigma[i] <= 0),
-            sigma[i]
-        )
+        add_glow(ax, 0, 0, "#f5a623", [(1000, 0.035), (700, 0.07), (400, 0.13), (200, 0.25), (100, 0.5), (45, 1.0)])
+        ax.scatter(0, 0, s=45, color="#fff4c2", edgecolors="#d18a16", linewidths=0.6, zorder=6)
 
-        image = ax.imshow(
-            current_sigma,
-            origin="lower",
-            extent=[-half, half, -half, half],
-            norm=norm,
-            cmap=cmap,
-            interpolation="bilinear"
-        )
-
-        # Alpha Centauri A: warm golden glow.
-        add_glow(
-            ax, 0, 0, "#f5a623",
-            [
-    (1000, 0.035),
-    (700, 0.07),
-    (400, 0.13),
-    (200, 0.25),
-    (100, 0.5),
-    (45, 1.0)
-]
-        )
-        ax.scatter(
-            0, 0, s=45, color="#fff4c2",
-            edgecolors="#d18a16", linewidths=0.6,
-            zorder=6
-        )
-
-        # Embryo: cyan glow.
         px, py = planet[i, 0], planet[i, 1]
+        add_glow(ax, px, py, "#00bde8", [(700, 0.035), (450, 0.07), (250, 0.13), (120, 0.25), (65, 0.5), (30, 1.0)])
+        ax.scatter(px, py, s=30, color="#e5fcff", edgecolors="#008eae", linewidths=0.8, zorder=6)
 
-        add_glow(
-            ax, px, py, "#00bde8",
-                [
-    (700, 0.035),
-    (450, 0.07),
-    (250, 0.13),
-    (120, 0.25),
-    (65, 0.5),
-    (30, 1.0)
-]
-        )
-        ax.scatter(
-            px, py, s=30, color="#e5fcff",
-            edgecolors="#008eae", linewidths=0.8,
-            zorder=6
-        )
-
-        # Panel formatting.
         ax.set_xlim(-half, half)
         ax.set_ylim(-half, half)
         ax.set_aspect("equal")
         ax.set_xlabel("$x$ [AU]", fontsize=18)
         ax.set_ylabel("$y$ [AU]", fontsize=18)
-        ax.set_title(
-            f"{stage}\n" + rf"$t = {t[i]:.1f}\,\mathrm{{yr}}$",
-            fontsize=18, pad=12
-        )
-
-        ax.tick_params(
-            axis="both", direction="in",
-            top=True, right=True, labelsize=12
-        )
-
+        ax.set_title(f"{stage}\n" + rf"$t = {t[i]:.1f}\,\mathrm{{yr}}$", fontsize=18, pad=12)
+        ax.tick_params(axis="both", direction="in", top=True, right=True, labelsize=12)
         for spine in ax.spines.values():
             spine.set_linewidth(0.8)
 
-    # Colour bar outside the three panels.
-    fig.subplots_adjust(
-        left=0.06, right=0.89,
-        bottom=0.13, top=0.85,
-        wspace=0.25
-    )
-
+    fig.subplots_adjust(left=0.06, right=0.89, bottom=0.13, top=0.85, wspace=0.25)
     cbar_ax = fig.add_axes([0.92, 0.17, 0.015, 0.66])
     cbar = fig.colorbar(image, cax=cbar_ax)
     cbar.set_label(r"$\Sigma$ [g cm$^{-2}$]", fontsize=14)
     cbar.ax.tick_params(labelsize=11)
 
-    fig.savefig(
-        os.path.join(out_dir, "disk_snapshots.pdf"), bbox_inches="tight",
-        facecolor="white"
-    )
+    fig.savefig(os.path.join(out_dir, "disk_snapshots.pdf"), bbox_inches="tight", facecolor="white")
     plt.close(fig)

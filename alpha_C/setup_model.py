@@ -43,6 +43,7 @@ def simulation_parameters():
     params["sigma_conversion"] = (1.0 | units.MSun / units.au**2).value_in(units.g / units.cm**2)
     params["mu"] = 2.34
     params["gamma"] = 1.4
+    params["seed"] = 1
     return params
 
 def make_converter(params):
@@ -172,6 +173,7 @@ def push_gas(sim):
     sim["channels"]["gas_to_code"].copy_attributes(["u", "mass"])
 
 def build_simulation(params):
+    np.random.seed(params["seed"])
     converter = make_converter(params)
     dm_bodies, grav_body = make_stars_and_planet(params)
     gas = make_gas_disk(params, dm_bodies[0], converter)
